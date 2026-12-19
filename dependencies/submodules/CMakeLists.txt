@@ -1,3 +1,25 @@
+# Apply local Linux compatibility patches to the submodule sources when needed.
+foreach(patch_name delta-studio piranha simple-2d-constraint-solver)
+    set(patch_file "${CMAKE_CURRENT_SOURCE_DIR}/../../patches/${patch_name}.patch")
+    set(patch_dir "${CMAKE_CURRENT_SOURCE_DIR}/${patch_name}")
+    if(EXISTS "${patch_file}" AND EXISTS "${patch_dir}")
+        execute_process(
+            COMMAND git apply --reverse --check "${patch_file}"
+            WORKING_DIRECTORY "${patch_dir}"
+            RESULT_VARIABLE patch_applied
+            OUTPUT_QUIET ERROR_QUIET)
+        if(NOT patch_applied EQUAL 0)
+            execute_process(
+                COMMAND git apply "${patch_file}"
+                WORKING_DIRECTORY "${patch_dir}"
+                RESULT_VARIABLE patch_result)
+            if(NOT patch_result EQUAL 0)
+                message(FATAL_ERROR "Failed to apply patch: ${patch_file}")
+            endif()
+        endif()
+    endif()
+endforeach()
+
 add_subdirectory(delta-studio)
 
 set_property(TARGET delta-basic PROPERTY FOLDER "delta")

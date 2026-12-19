@@ -1,0 +1,154 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 6e3daf6..f453ccd 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -45,7 +45,9 @@ bison_target(
+ add_flex_bison_dependency(lexer parser)
+ 
+ include_directories(${CMAKE_CURRENT_BINARY_DIR})
+-include_directories(dependencies/libraries/flex/include)
++if (WIN32)
++    include_directories(dependencies/libraries/flex/include)
++endif ()
+ include_directories(include)
+ 
+ add_library(piranha STATIC
+diff --git a/include/ir_value_constant.h b/include/ir_value_constant.h
+index 82ebbef..25576e1 100644
+--- a/include/ir_value_constant.h
++++ b/include/ir_value_constant.h
+@@ -17,6 +17,8 @@
+ #include "fundamental_types.h"
+ #include "memory_tracker.h"
+ 
++#include <type_traits>
++
+ namespace piranha {
+ 
+     class IrNode;
+@@ -45,30 +47,33 @@ namespace piranha {
+         }
+ 
+         template <typename _T>
+-        const _T validateData(const _T &data, bool recordErrors = false) { return data; }
+-
+-        template <>
+-        const piranha::native_string validateData<piranha::native_string>(const piranha::native_string &data, bool recordErrors) {
+-            piranha::native_string res;
+-            piranha::native_string::const_iterator it = data.begin();
+-            while (it != data.end()) {
+-                char c = *it++;
+-                if (c == '\\' && it != data.end()) {
+-                    switch (*it++) {
+-                    case '\\':
+-                        c = '\\'; break;
+-                    case 'n':
+-                        c = '\n'; break;
+-                    case 't': c = '\t'; break;
+-                    default:
+-                        // Invalid escape sequence
+-                        continue;
++        const _T validateData(const _T &data, bool recordErrors = false) {
++            if constexpr (std::is_same<_T, piranha::native_string>::value) {
++                piranha::native_string res;
++                piranha::native_string::const_iterator it = data.begin();
++                while (it != data.end()) {
++                    char c = *it++;
++                    if (c == '\\' && it != data.end()) {
++                        switch (*it++) {
++                        case '\\':
++                            c = '\\'; break;
++                        case 'n':
++                            c = '\n'; break;
++                        case 't': c = '\t'; break;
++                        default:
++                            // Invalid escape sequence
++                            continue;
++                        }
+                     }
++                    res += c;
+                 }
+-                res += c;
+-            }
+ 
+-            return res;
++                return res;
++            }
++            else {
++                (void)recordErrors;
++                return data;
++            }
+         }
+ 
+         std::string valueToString() const {
+diff --git a/include/language_rules.h b/include/language_rules.h
+index 9437964..d6b5b58 100644
+--- a/include/language_rules.h
++++ b/include/language_rules.h
+@@ -12,6 +12,7 @@
+ 
+ #include <string>
+ #include <vector>
++#include <type_traits>
+ 
+ namespace piranha {
+ 
+@@ -125,11 +126,23 @@ namespace piranha {
+         const ChannelType *resolveChannelType(const std::string &builtinName) const;
+ 
+         template <typename NativeType>
+-        std::string getLiteralBuiltinName() const { return ""; }
+-        template<> std::string getLiteralBuiltinName<piranha::native_bool>() const { return *m_literalRules.lookup(LiteralType::Boolean); }
+-        template<> std::string getLiteralBuiltinName<piranha::native_string>() const  { return *m_literalRules.lookup(LiteralType::String); }
+-        template<> std::string getLiteralBuiltinName<piranha::native_int>() const  { return *m_literalRules.lookup(LiteralType::Integer); }
+-        template<> std::string getLiteralBuiltinName<piranha::native_float>() const { return *m_literalRules.lookup(LiteralType::Float); }
++        std::string getLiteralBuiltinName() const {
++            if constexpr (std::is_same<NativeType, piranha::native_bool>::value) {
++                return *m_literalRules.lookup(LiteralType::Boolean);
++            }
++            else if constexpr (std::is_same<NativeType, piranha::native_string>::value) {
++                return *m_literalRules.lookup(LiteralType::String);
++            }
++            else if constexpr (std::is_same<NativeType, piranha::native_int>::value) {
++                return *m_literalRules.lookup(LiteralType::Integer);
++            }
++            else if constexpr (std::is_same<NativeType, piranha::native_float>::value) {
++                return *m_literalRules.lookup(LiteralType::Float);
++            }
++            else {
++                return "";
++            }
++        }
+ 
+         bool checkConversion(const ChannelType *input, const ChannelType *output) const;
+         Node *generateConversion(const ChannelType *input, const ChannelType *output);
+diff --git a/include/memory_management.h b/include/memory_management.h
+index 563a97c..5b3e8b9 100644
+--- a/include/memory_management.h
++++ b/include/memory_management.h
+@@ -3,19 +3,21 @@
+ 
+ #include <assert.h>
+ 
+-#if __APPLE__
+-#define __int64 long long
++#if defined(_MSC_VER)
++typedef unsigned __int64 piranha_uint64;
++#else
++typedef unsigned long long piranha_uint64;
+ #endif
+ 
+ namespace piranha {
+ 
+-    typedef unsigned __int64 mem_size;
++    typedef piranha_uint64 mem_size;
+ 
+     constexpr mem_size KB = 1000;
+     constexpr mem_size MB = 1000 * KB;
+     constexpr mem_size GB = 1000 * MB;
+ 
+-#define CHECK_ALIGNMENT(pointer, required) assert((((unsigned __int64)((char *)(pointer))) % (required)) == 0)
++#define CHECK_ALIGNMENT(pointer, required) assert((((piranha_uint64)((char *)(pointer))) % (required)) == 0)
+ 
+ } /* namespace piranha */
+ 
